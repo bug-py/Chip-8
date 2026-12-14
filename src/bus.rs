@@ -1,11 +1,6 @@
 use std::io;
 use std::fs;
-use crate::sprite;
-
-const RAM_LENGTH : usize = 0x1000;
-const START_ROM : usize = 0x200;
-const MAX_LENGTH_ROM : usize = RAM_LENGTH-START_ROM+1;
-
+use crate::chip8_data::{RAM_LENGTH,START_ROM,MAX_LENGTH_ROM,SPRITES};
 
 pub struct Bus{
     ram : [u8;RAM_LENGTH],
@@ -44,7 +39,7 @@ impl Bus{
         for i_sprite in 0..16{
             let start_sprite=i_sprite*5;
             for i in 0..5{
-                self.ram[start_sprite+i]=sprite::SPRITES[i_sprite][i];
+                self.ram[start_sprite+i]=SPRITES[i_sprite][i];
             }
         }
         Ok(())
@@ -53,12 +48,12 @@ impl Bus{
     pub fn write(&mut self,adress:u16,data:u8) -> Result<(),&'static str>{
         let adress = usize::from(adress);
         if adress>=RAM_LENGTH {
-            return Err("Acces memory out of bound");
+            return Err("Memory access out of bounds");
         }
         self.ram[adress]=data;
         Ok(())
     }
-    
+
     pub fn read(&self,adress:u16) -> Result<u8,&'static str>{
         let adress = usize::from(adress);
         if adress>=RAM_LENGTH {
