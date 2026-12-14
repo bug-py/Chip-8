@@ -1,4 +1,5 @@
 mod bus;
+mod cpu;
 mod sprite;
 use bus::Bus;
 fn main() {
