@@ -1,13 +1,10 @@
-mod memory;
+mod bus;
 mod sprite;
-use memory::Memory;
+use bus::Bus;
 fn main() {
-    let memory=match Memory::load_rom_file("2-ibm-logo.ch8"){
-        Ok(memory) => memory,
-        Err(err) => {
-            println!("{}",err);
-            return;
-        },
-    };
-    println!("{} {}",memory.ram[0x200],memory.ram[0x201]);
+   let mut bus = Bus::new();
+   bus.load_rom(&vec![4,5,8,6,5]).unwrap();
+   bus.write(0x200,16).unwrap();
+   let data = bus.read(0x200).unwrap();
+   println!("{}",data);
 }
