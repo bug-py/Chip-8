@@ -1,6 +1,6 @@
 use std::io;
 use std::fs;
-use crate::chip8_data::{RAM_LENGTH,START_ROM,MAX_LENGTH_ROM,SPRITES};
+use crate::chip8_data::*;
 
 pub struct Bus{
     ram : [u8;RAM_LENGTH],
@@ -44,7 +44,6 @@ impl Bus{
         }
         Ok(())
     }
-
     pub fn write(&mut self,adress:u16,data:u8) -> Result<(),&'static str>{
         let adress = usize::from(adress);
         if adress>=RAM_LENGTH {
