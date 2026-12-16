@@ -6,7 +6,7 @@ use cpu::Cpu;
 fn main() {
    let mut cpu= Cpu::new();
    let mut bus = Bus::new();
-   bus.load_rom(&vec![0x22,0x04,0,0,0x12,0x00,5]).unwrap();
+   bus.load_rom_file("1-chip8-logo.ch8").unwrap();
    loop{
       cpu.cycle(&mut bus).unwrap();
    }

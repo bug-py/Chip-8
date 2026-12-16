@@ -1,6 +1,8 @@
-pub const RAM_LENGTH : usize = 0x1000;
-pub const START_ROM : usize = 0x200;
-pub const MAX_LENGTH_ROM : usize = RAM_LENGTH-START_ROM+1;
+pub const RAM_LENGTH : u16 = 0x1000;
+pub const START_ROM : u16 = 0x200;
+pub const MAX_LENGTH_ROM : u16 = RAM_LENGTH-START_ROM+1;
+pub const DISPLAY_WITH : usize = 64;
+pub const DISPLAY_HEIGHT : usize = 32;
 type Sprite=[u8;5];
 pub const SPRITES : [Sprite;16]=[
     [0xF0,0x90,0x90,0x90,0xF0], // 0

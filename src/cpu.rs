@@ -16,7 +16,7 @@ impl Cpu{
         Self{
             V : [0;_],
             I : 0,
-            PC : START_ROM as u16,
+            PC : START_ROM ,
             SP : 0,
             stack : [0;_],
             DT : 0,
@@ -29,7 +29,7 @@ impl Cpu{
         match instruction & 0xF000{
             0x0000 => match instruction {
 
-                    0x00E0 => { /* CLS */},
+                    0x00E0 => bus.clear_screen(),
 
                     0x00EE => {
                         // RET 
@@ -89,9 +89,6 @@ impl Cpu{
     }
     fn jmp(&mut self,instruction:u16) -> Result<(),&'static str>{
         let adress : u16 = instruction & 0x0FFF;
-        if (adress as usize) >=RAM_LENGTH{
-            return Err("Address outside the RAM");
-        }
         self.PC=adress;
         Ok(())
     }

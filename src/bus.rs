@@ -3,13 +3,15 @@ use std::fs;
 use crate::chip8_data::*;
 
 pub struct Bus{
-    ram : [u8;RAM_LENGTH],
+    ram : [u8;RAM_LENGTH as usize],
+    display : [[bool;DISPLAY_WITH];DISPLAY_HEIGHT],
 }
 
 impl Bus{
     pub fn new() -> Self{
         Self{
-            ram : [0;_]
+            ram : [0;_],
+            display : [[false;_];_]
         }
     }
 
@@ -30,11 +32,11 @@ impl Bus{
     }
 
     pub fn load_rom(&mut self,rom : &[u8]) -> Result<(),&'static str> {
-        if rom.len() > MAX_LENGTH_ROM{
+        if rom.len() > MAX_LENGTH_ROM as usize{
             return Err("Program too large");
         }
         for i in 0..rom.len(){
-            self.ram[START_ROM+i]=rom[i];
+            self.ram[(START_ROM as usize)+i]=rom[i];
         }
         for i_sprite in 0..16{
             let start_sprite=i_sprite*5;
@@ -44,21 +46,32 @@ impl Bus{
         }
         Ok(())
     }
-    pub fn write(&mut self,adress:u16,data:u8) -> Result<(),&'static str>{
-        let adress = usize::from(adress);
-        if adress>=RAM_LENGTH {
+    pub fn check_adress(adress:u16) -> Result<(),&'static str>{
+        if adress>=RAM_LENGTH{
             return Err("Memory access out of bounds");
         }
-        self.ram[adress]=data;
         Ok(())
+    } 
+    pub fn write(&mut self,adress:u16,data:u8) -> Result<(),&'static str>{
+        Self::check_adress(adress)?;
+        self.ram[adress as usize]=data;
+        Ok(())
+       
     }
 
     pub fn read(&self,adress:u16) -> Result<u8,&'static str>{
-        let adress = usize::from(adress);
-        if adress>=RAM_LENGTH {
-            return Err("Acces memory out of bound");
+        return match Self::check_adress(adress){
+            Err(err) => Err(err),
+            Ok(_)=> Ok(self.ram[adress as usize]),
+        };
+       
+    }
+    pub fn clear_screen(&mut self){
+        for y in 0..DISPLAY_HEIGHT{
+            for x in 0..DISPLAY_WITH{
+                self.display[y][x]=false;
+            }
         }
-        Ok(self.ram[adress])
     }
     
 }
