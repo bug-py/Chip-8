@@ -73,19 +73,31 @@ impl Cpu{
                     self.PC+=2;
                 }
             }
+            0x6000 =>{
+                // LD
+                let (register,value)=self.extract_register_value(instruction)?;
+                *register=value;
+            }
+            0xA000 =>{
+                let value = instruction & 0x0FFF;
+                self.I=value;
+            }
+            0xD000 =>{
+                bus.place_sprite(self.I,(self.V[((instruction & 0x0F00) >> 8) as usize]) as usize,(self.V[((instruction & 0x00F0) >> 4) as usize]) as usize,(instruction & 0x000F) as usize)?;
+            }
             _ => return Err("Opcode invalid"),
 
         };
         self.PC+=2;
         Ok(())
     }
-    fn extract_register_value(&mut self,instruction:u16) -> Result<(&u8,u8),&'static str>{
-        let i_register : usize = ((instruction & 0x0F00) >> 2).into();
+    fn extract_register_value(&mut self,instruction:u16) -> Result<(&mut u8,u8),&'static str>{
+        let i_register : usize = ((instruction & 0x0F00) >> 8).into();
         let value  = instruction as u8;
         if i_register == 15{
             return Err("Invalid register");
         }
-        Ok((&self.V[i_register],value))
+        Ok((&mut self.V[i_register],value))
     }
     fn jmp(&mut self,instruction:u16) -> Result<(),&'static str>{
         let adress : u16 = instruction & 0x0FFF;
