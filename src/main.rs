@@ -1,7 +1,9 @@
 mod bus;
 mod cpu;
 mod chip8_data;
-use bus::Bus;
+use std::io;
+use std::fs;
+use bus::{Bus,BusError};
 use cpu::Cpu;
 use minifb::{Window,WindowOptions,Scale,ScaleMode};
 
@@ -9,9 +11,26 @@ use chip8_data::{DISPLAY_WITH,DISPLAY_HEIGHT};
 
 
 fn main() {
+   let rom= match fs::read("roms/2-ibm-logo.ch8"){
+            Ok(rom) => rom,
+            Err(io_err) => {
+                let str_error=match io_err.kind() {
+                    io::ErrorKind::NotFound => "File not Found",
+                    io::ErrorKind::PermissionDenied => "Permission denied",
+                    _ => "I/O error",
+                };
+                println!("{}",str_error);
+                return;
+            }
+   };
    let mut cpu= Cpu::new();
-   let mut bus = Bus::new();
-   bus.load_rom_file("roms/1-chip8-logo.ch8").unwrap();
+   let mut  bus=match Bus::new(&rom){
+      Err(error) => {
+         println!("Bus init error : {}",error.get_str());
+         return;
+      },
+      Ok(bus) => bus,
+   };
    let mut option=WindowOptions::default();
    option.scale=Scale::X16;
    option.scale_mode=ScaleMode::Stretch;
@@ -20,7 +39,13 @@ fn main() {
    window.set_target_fps(60);
   
    while window.is_open() {
-      cpu.cycle(&mut bus).unwrap();
+      match cpu.cycle(&mut bus){
+         Ok(_) => {},
+         Err(err) => {
+            println!("{}",err.get_str());
+            return;
+         },
+      }
       for y in 0..DISPLAY_HEIGHT{
          for x in 0..DISPLAY_WITH{
             let color:u32=if bus.display[y][x]{
@@ -35,4 +60,8 @@ fn main() {
       .update_with_buffer(&buffer,DISPLAY_WITH,DISPLAY_HEIGHT)
       .unwrap();
    }
+   
+
+   
+   
 }
