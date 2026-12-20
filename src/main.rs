@@ -11,7 +11,7 @@ use chip8_data::{DISPLAY_WITH,DISPLAY_HEIGHT};
 
 
 fn main() {
-   let rom= match fs::read("roms/2-ibm-logo.ch8"){
+   let rom= match fs::read("roms/3-corax+.ch8"){
             Ok(rom) => rom,
             Err(io_err) => {
                 let str_error=match io_err.kind() {
