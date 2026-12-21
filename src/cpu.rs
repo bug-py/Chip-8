@@ -1,5 +1,25 @@
-use crate::chip8_data::{START_ROM,RAM_LENGTH};
+use crate::chip8_data::{START_ROM};
+
 use crate::bus::{Bus,BusError};
+
+pub enum CpuError{
+    InvalidOpcode(u16,u16),
+    FetchOutOfBounds(BusError),
+    InvalidAddr(u16,BusError),
+    StackFull(u16),
+    StackEmpty(u16),
+}
+impl CpuError{
+    pub fn get_str(&self) -> String{
+        match self{
+            Self::InvalidOpcode(addr,instruction) => format!("At address {addr:#06X}, unknown instruction {instruction:#06X}."),
+            Self::FetchOutOfBounds(bus_err) =>       format!("The CPU attempted to execute an instruction from the {:#06X}.",bus_err.addr),
+            Self::InvalidAddr(addr,bus_err) =>       format!("At instruction address {addr:#06X}, During an operation based on register I, an out-of-bounds memory address was encountered {:#06X}.",bus_err.addr),
+            Self::StackFull(addr) =>                 format!("At address {addr:#06X}, the CPU attempted to call a function even though the stack was completely full."),
+            Self::StackEmpty(addr) =>                format!("At address {addr:#06X}, the CPU attempted to return from a function while the stack was empty."),
+        }
+    }
+} 
 
 struct Instruction{
     current : u16,
@@ -24,24 +44,6 @@ impl Instruction{
         }
     }
 }
-pub enum CpuError{
-    InvalidOpcode(u16,u16),
-    FetchOutOfBounds(BusError),
-    InvalidAddr(u16,BusError),
-    StackFull(u16),
-    StackEmpty(u16),
-}
-impl CpuError{
-    pub fn get_str(&self) -> String{
-        match self{
-            Self::InvalidOpcode(addr,instruction) =>     format!("At address {addr:#06X}, unknown instruction {instruction:#06X}."),
-            Self::FetchOutOfBounds(bus_err) =>           format!("The CPU attempted to execute an instruction from the {:#06X}.",bus_err.addr),
-            Self::InvalidAddr(addr,bus_err) =>          format!("At instruction address {addr:#06X}, During an operation based on register I, an out-of-bounds memory address was encountered {:#06X}.",bus_err.addr),
-            Self::StackFull(addr) =>                     format!("At address {addr:#06X}, the CPU attempted to call a function even though the stack was completely full."),
-            Self::StackEmpty(addr) =>                    format!("At address {addr:#06X}, the CPU attempted to return from a function while the stack was empty."),
-        }
-    }
-} 
 #[allow(non_snake_case)]
 pub struct Cpu{
     V : [u8;16],
@@ -85,7 +87,6 @@ impl Cpu{
         bus.write(self.I+1,(number/10)%10)?;
         bus.write(self.I+2,number%10)?;
         Ok(())
-
     }
     pub fn update_flag(&mut self,state:bool){
         self.V[15]= if state { 1 } else { 0 };
@@ -132,16 +133,13 @@ impl Cpu{
             Err(bus_err) => return Err(CpuError::FetchOutOfBounds(bus_err)),
         };
         let instruction = Instruction::new(high_byte,low_byte);
-        println!("{:#06X}  ->  {:#06X}",self.PC,instruction.current);
         let vx=self.V[instruction.x];
         let vy=self.V[instruction.y];
         match instruction.opcode{
             0x0000 => match instruction.current {
-
                     0x00E0 => bus.clear_screen(),
-
-                    0x00EE => {
-                        // RET 
+                    0x00EE => { 
+                        // RET
                         if self.SP==0 {
                             return Err(CpuError::StackEmpty(self.PC));
                         }
@@ -167,18 +165,10 @@ impl Cpu{
 
                 return Ok(());
             }
-            0x3000 =>{
-                // SE
-                if  vx==instruction.value{
-                    self.PC+=2;
-                }
-            } 
-            0x4000 =>{
-                // SNE
-                if  vx!=instruction.value{
-                    self.PC+=2;
-                }
-            }
+            0x3000 => if  vx==instruction.value{ self.PC+=2; },
+            
+            0x4000 => if  vx!=instruction.value{ self.PC+=2; },
+            
             0x5000 =>{
                 // SE
                 if instruction.n!=0{
@@ -235,7 +225,7 @@ impl Cpu{
                 },  
                     0x55 => {
                         if let  Err(bus_err) = self.write_to_i(bus,instruction.x){
-                        return Err(CpuError::InvalidAddr(self.PC,bus_err));
+                            return Err(CpuError::InvalidAddr(self.PC,bus_err));
                         }
                     },
                     0x65 => {

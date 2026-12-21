@@ -57,27 +57,32 @@ impl Bus{
         };
        
     }
-    pub fn place_sprite(&mut self,sprite_adress : u16,sprite_x : u8,sprite_y : u8,row : u8) -> Result<bool,BusError>{
-        let sprite_x : usize =sprite_x.into();
-        let sprite_y : usize= sprite_y.into();
-        let row : usize = row.into();
-        let mut flag :bool =false;
-        for row_i in 0..row{
-            let row_adress : u16 = sprite_adress +(row_i as u16);
-            let pixels =self.read(row_adress)?;
-            for pixel_i in 0..8{
-                let x:usize=(sprite_x+pixel_i)%DISPLAY_WITH;
-                let y:usize=(sprite_y+row_i)%DISPLAY_HEIGHT;
-                let mask_bit  = pixels & (1 << (7-pixel_i));
-                let pixel : bool = (pixels & mask_bit)>0 ;
+    pub fn place_sprite(&mut self,sprite_addr : u16,sprite_x : u8,sprite_y : u8,row : u8) -> Result<bool,BusError>{
+        let start_x = (sprite_x as usize) % DISPLAY_WITH;
+        let start_y = (sprite_y as usize) % DISPLAY_HEIGHT;
+        let mut collision =false;
+        for row_i in 0..(row as usize){
+            let y=start_y+row_i;
+            if y >= DISPLAY_HEIGHT{
+                break;
+            }
+            let row_pixel =self.read(sprite_addr +(row_i as u16))?;
+            for column_i in 0..8{
+                let x = start_x+column_i;
+                if x >= DISPLAY_WITH {
+                    break;
+                }
+                let pixel : bool = (row_pixel &  1 << (7-column_i)) > 0;
                 if pixel {
-                    if(self.display[y][x]){flag=true;}
+                    if self.display[y][x] {
+                        collision=true;
+                    }
                     self.display[y][x]= !self.display[y][x];
                 }
                 
             }
         }
-        Ok((flag))
+        Ok(collision)
     }
     pub fn clear_screen(&mut self){
         for y in 0..DISPLAY_HEIGHT{

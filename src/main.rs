@@ -3,52 +3,58 @@ mod cpu;
 mod chip8_data;
 use std::io;
 use std::fs;
-
-use bus::{Bus,BusError};
+use std::process::exit;
+use bus::Bus;
 use cpu::Cpu;
 use chip8_data::{DISPLAY_WITH,DISPLAY_HEIGHT};
 use minifb::{Window,WindowOptions,Scale,ScaleMode};
-use rand::Rng;
+use rand;
 
 pub fn rng() -> u8{
    rand::random()
 }
+fn read_file(path : &'static str) -> Vec<u8>{
+   match fs::read(path){
+      Ok(rom) => rom,
+      Err(io_err) => {
+         let str_error=match io_err.kind() {
+            io::ErrorKind::NotFound => "File not Found",
+            io::ErrorKind::PermissionDenied => "Permission denied",
+            _ => "I/O error",
+         };
+         println!("{}",str_error);
+         exit(1);
+      }
+   }
+}
 fn main() {
-   let rom= match fs::read("roms/game/octojam7title.ch8"){
-            Ok(rom) => rom,
-            Err(io_err) => {
-                let str_error=match io_err.kind() {
-                    io::ErrorKind::NotFound => "File not Found",
-                    io::ErrorKind::PermissionDenied => "Permission denied",
-                    _ => "I/O error",
-                };
-                println!("{}",str_error);
-                return;
-            }
-   };
+   let rom=read_file("roms/game/octojam1title.ch8");
    let mut cpu= Cpu::new(rng);
    let mut  bus=match Bus::new(&rom){
       Err(err) => {
          println!("Rom too large {}",err.len);
-         return;
+         exit(1);
       },
       Ok(bus) => bus,
    };
+  
    let mut option=WindowOptions::default();
    option.scale=Scale::X16;
    option.scale_mode=ScaleMode::Stretch;
    let mut window =Window::new("Chip-8 Emulator",DISPLAY_WITH,DISPLAY_HEIGHT,option).unwrap();
-   let mut buffer :[u32;DISPLAY_WITH*DISPLAY_HEIGHT]= [0;_];
    window.set_target_fps(60);
-  
+
+   let mut buffer :[u32;DISPLAY_WITH*DISPLAY_HEIGHT]= [0;_];
    while window.is_open() {
+
       match cpu.cycle(&mut bus){
          Ok(_) => {},
          Err(err) => {
             println!("{}",err.get_str());
-            return;
+            exit(1);
          },
       }
+
       for y in 0..DISPLAY_HEIGHT{
          for x in 0..DISPLAY_WITH{
             let color:u32=if bus.display[y][x]{
