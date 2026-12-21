@@ -3,15 +3,18 @@ mod cpu;
 mod chip8_data;
 use std::io;
 use std::fs;
+
 use bus::{Bus,BusError};
 use cpu::Cpu;
-use minifb::{Window,WindowOptions,Scale,ScaleMode};
-
 use chip8_data::{DISPLAY_WITH,DISPLAY_HEIGHT};
+use minifb::{Window,WindowOptions,Scale,ScaleMode};
+use rand::Rng;
 
-
+pub fn rng() -> u8{
+   rand::random()
+}
 fn main() {
-   let rom= match fs::read("roms/3-corax+.ch8"){
+   let rom= match fs::read("roms/game/octojam7title.ch8"){
             Ok(rom) => rom,
             Err(io_err) => {
                 let str_error=match io_err.kind() {
@@ -23,10 +26,10 @@ fn main() {
                 return;
             }
    };
-   let mut cpu= Cpu::new();
+   let mut cpu= Cpu::new(rng);
    let mut  bus=match Bus::new(&rom){
-      Err(error) => {
-         println!("Bus init error : {}",error.get_str());
+      Err(err) => {
+         println!("Rom too large {}",err.len);
          return;
       },
       Ok(bus) => bus,

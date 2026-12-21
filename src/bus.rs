@@ -1,23 +1,18 @@
 use crate::chip8_data::*;
-pub enum BusError{
-    InvalidAddr(u16),
-    RomTooLarge(usize),
+pub struct BusError{
+    pub addr : u16,
 }
-impl BusError{
-    pub fn get_str(&self) -> String {
-        match self{
-            Self::InvalidAddr(addr) => format!("invalid address {addr:#06X}"),
-            Self::RomTooLarge(rom_length) => format!("ROM too large {rom_length} , exceeds {MAX_LENGTH_ROM}"),
-        }
-    } 
+pub struct RomTooLarge{
+    pub len : usize,
 }
+
 pub struct Bus{
     ram : [u8;RAM_LENGTH as usize],
     pub display : [[bool;DISPLAY_WITH];DISPLAY_HEIGHT],
 }
 
 impl Bus{
-    pub fn new(rom: &[u8]) -> Result<Self,BusError>{
+    pub fn new(rom: &[u8]) -> Result<Self,RomTooLarge>{
         let mut bus=Self{
             ram : [0;_],
             display : [[false;_];_]
@@ -26,9 +21,9 @@ impl Bus{
         Ok(bus)
     }
 
-    pub fn load_rom(&mut self,rom : &[u8]) -> Result<(),BusError> {
+    pub fn load_rom(&mut self,rom : &[u8]) -> Result<(),RomTooLarge> {
         if rom.len() > MAX_LENGTH_ROM as usize{
-            return Err(BusError::RomTooLarge(rom.len()));
+            return Err(RomTooLarge{len :rom.len()});
         }
         self.clear_screen();
         for i in 0..rom.len(){
@@ -44,7 +39,7 @@ impl Bus{
     }
     pub fn check_addr(addr:u16) -> Result<(),BusError>{
         if addr>=RAM_LENGTH{
-            return Err(BusError::InvalidAddr(addr));
+            return Err(BusError { addr: addr});
         }
         Ok(())
     } 
@@ -62,10 +57,11 @@ impl Bus{
         };
        
     }
-    pub fn place_sprite(&mut self,sprite_adress : u16,sprite_x : u8,sprite_y : u8,row : u8) -> Result<(),BusError>{
+    pub fn place_sprite(&mut self,sprite_adress : u16,sprite_x : u8,sprite_y : u8,row : u8) -> Result<bool,BusError>{
         let sprite_x : usize =sprite_x.into();
         let sprite_y : usize= sprite_y.into();
         let row : usize = row.into();
+        let mut flag :bool =false;
         for row_i in 0..row{
             let row_adress : u16 = sprite_adress +(row_i as u16);
             let pixels =self.read(row_adress)?;
@@ -75,12 +71,13 @@ impl Bus{
                 let mask_bit  = pixels & (1 << (7-pixel_i));
                 let pixel : bool = (pixels & mask_bit)>0 ;
                 if pixel {
-                    self.display[y][x]= !self.display[y][x]  ;
+                    if(self.display[y][x]){flag=true;}
+                    self.display[y][x]= !self.display[y][x];
                 }
                 
             }
         }
-        Ok(())
+        Ok((flag))
     }
     pub fn clear_screen(&mut self){
         for y in 0..DISPLAY_HEIGHT{

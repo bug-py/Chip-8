@@ -27,18 +27,18 @@ impl Instruction{
 pub enum CpuError{
     InvalidOpcode(u16,u16),
     FetchOutOfBounds(BusError),
-    SpriteOutOfBounds(u16,BusError),
+    InvalidAddr(u16,BusError),
     StackFull(u16),
     StackEmpty(u16),
 }
 impl CpuError{
     pub fn get_str(&self) -> String{
         match self{
-            Self::InvalidOpcode(addr,instruction) =>   format!("At address {addr:#06X}, unknown instruction {instruction:#06X}."),
-            Self::FetchOutOfBounds(bus_error) =>       format!("The CPU attempted to execute an instruction from the {}.",bus_error.get_str()),
-            Self::SpriteOutOfBounds(addr,bus_error) => format!("At instruction address {addr:#06X}, {} was encountered while attempting to display a sprite.",bus_error.get_str()),
-            Self::StackFull(addr) =>                   format!("At address {addr:#06X}, the CPU attempted to call a function even though the stack was completely full."),
-            Self::StackEmpty(addr) =>                  format!("At address {addr:#06X}, the CPU attempted to return from a function while the stack was empty."),
+            Self::InvalidOpcode(addr,instruction) =>     format!("At address {addr:#06X}, unknown instruction {instruction:#06X}."),
+            Self::FetchOutOfBounds(bus_err) =>           format!("The CPU attempted to execute an instruction from the {:#06X}.",bus_err.addr),
+            Self::InvalidAddr(addr,bus_err) =>          format!("At instruction address {addr:#06X}, During an operation based on register I, an out-of-bounds memory address was encountered {:#06X}.",bus_err.addr),
+            Self::StackFull(addr) =>                     format!("At address {addr:#06X}, the CPU attempted to call a function even though the stack was completely full."),
+            Self::StackEmpty(addr) =>                    format!("At address {addr:#06X}, the CPU attempted to return from a function while the stack was empty."),
         }
     }
 } 
@@ -49,11 +49,12 @@ pub struct Cpu{
     PC : u16,
     SP : u8,
     stack : [u16;16],
-    DT : u16,
-    ST : u16,
+    DT : u8,
+    ST : u8,
+    rng : fn() -> u8,
 }
 impl Cpu{
-    pub fn new() -> Self{
+    pub fn new(rng : fn() -> u8) -> Self{
         Self{
             V : [0;_],
             I : 0,
@@ -62,8 +63,29 @@ impl Cpu{
             stack : [0;_],
             DT : 0,
             ST : 0,
+            rng : rng,
 
         }
+    }
+    pub fn write_to_i(&mut self,bus :&mut Bus,x:usize) -> Result<(),BusError>{
+        for i in 0..=x{
+            bus.write(self.I+(i as u16),self.V[i])?;
+        }
+        Ok(())
+    }
+    pub fn read_from_i(&mut self,bus :&mut Bus,x:usize) -> Result<(),BusError>{
+        for i in 0..=x{
+            self.V[i]=bus.read(self.I+(i as u16))?;
+        }
+        Ok(())
+    }
+
+    pub fn binary_coded_decimal(&mut self,bus :&mut Bus,number:u8) -> Result<(),BusError>{
+        bus.write(self.I,number/100)?;
+        bus.write(self.I+1,(number/10)%10)?;
+        bus.write(self.I+2,number%10)?;
+        Ok(())
+
     }
     pub fn update_flag(&mut self,state:bool){
         self.V[15]= if state { 1 } else { 0 };
@@ -103,13 +125,14 @@ impl Cpu{
         let high_byte = match bus.read(self.PC){
             Ok(byte) => byte,
             Err(bus_err) => return Err(CpuError::FetchOutOfBounds(bus_err)),
+            
         };
         let low_byte = match bus.read(self.PC+1){
             Ok(byte) => byte,
             Err(bus_err) => return Err(CpuError::FetchOutOfBounds(bus_err)),
         };
         let instruction = Instruction::new(high_byte,low_byte);
-        println!("{:#06X} => {:#06X}",self.PC,instruction.current);
+        println!("{:#06X}  ->  {:#06X}",self.PC,instruction.current);
         let vx=self.V[instruction.x];
         let vy=self.V[instruction.y];
         match instruction.opcode{
@@ -188,11 +211,41 @@ impl Cpu{
                 }
             }
             0xA000 => self.I=instruction.addr,
+            0xB000 => self.PC=instruction.addr+(vx as u16),
+            0xC000 => self.V[instruction.x]=(self.rng)() & instruction.value,
             0xD000 =>{
                match bus.place_sprite(self.I,vx,vy,instruction.n){
-                Ok(_) => {}
-                Err(bus_err) => return Err(CpuError::SpriteOutOfBounds(self.PC,bus_err))
-               };
+                Ok(flag) => self.update_flag(flag),
+                Err(bus_err) =>return Err(CpuError::InvalidAddr(self.PC,bus_err)),
+                }
+            },
+            
+            0xF000 =>{
+                match instruction.value {
+                    0x07 => self.V[instruction.x]=self.DT,
+                    0x0A => { /*Wait key */},
+                    0x15 => self.DT=vx,
+                    0x18 => self.ST=vx,
+                    0x1E => self.I+=vx as u16,
+                    0x29 => self.I = (5*vx) as u16,
+                    0x33 => {
+                    if let  Err(bus_err) = self.binary_coded_decimal(bus,vx){
+                        return Err(CpuError::InvalidAddr(self.PC,bus_err));
+                    }
+                },  
+                    0x55 => {
+                        if let  Err(bus_err) = self.write_to_i(bus,instruction.x){
+                        return Err(CpuError::InvalidAddr(self.PC,bus_err));
+                        }
+                    },
+                    0x65 => {
+                        if let  Err(bus_err) = self.read_from_i(bus,instruction.x){
+                        return Err(CpuError::InvalidAddr(self.PC,bus_err));
+                        }
+                    },
+                    _ => return Err(CpuError::InvalidOpcode(self.PC,instruction.current)),
+                } 
+
             }
             _ => return Err(CpuError::InvalidOpcode(self.PC,instruction.current)),
 
@@ -200,6 +253,7 @@ impl Cpu{
         self.PC+=2;
         Ok(())
     }
+    
 
     
 }
