@@ -53,10 +53,9 @@ pub struct Cpu{
     stack : [u16;16],
     DT : u8,
     ST : u8,
-    rng : fn() -> u8,
 }
 impl Cpu{
-    pub fn new(rng : fn() -> u8) -> Self{
+    pub fn new() -> Self{
         Self{
             V : [0;_],
             I : 0,
@@ -65,8 +64,6 @@ impl Cpu{
             stack : [0;_],
             DT : 0,
             ST : 0,
-            rng : rng,
-
         }
     }
     pub fn write_to_i(&mut self,bus :&mut Bus,x:usize) -> Result<(),BusError>{
@@ -202,7 +199,22 @@ impl Cpu{
             }
             0xA000 => self.I=instruction.addr,
             0xB000 => self.PC=instruction.addr+(vx as u16),
-            0xC000 => self.V[instruction.x]=(self.rng)() & instruction.value,
+            0xE000 => {
+                match instruction.value{
+                    0x9E =>{
+                        if bus.is_pressed(instruction.x) {
+                            self.PC += 2;
+                        }
+                    },
+                    0xA1 =>{
+                        if !bus.is_pressed(instruction.x) {
+                            self.PC += 2;
+                        }
+                    },
+                    _ =>return  Err(CpuError::InvalidOpcode(self.PC,instruction.current)) ,
+                }
+            }
+            0xC000 => self.V[instruction.x]= bus.rng() & instruction.value,
             0xD000 =>{
                match bus.place_sprite(self.I,vx,vy,instruction.n){
                 Ok(flag) => self.update_flag(flag),
@@ -243,7 +255,17 @@ impl Cpu{
         self.PC+=2;
         Ok(())
     }
-    
+    pub fn tick(&mut self,bus: &mut Bus){
+        if self.DT>0{
+            self.DT-=1;
+        }
+        if self.ST==0 {
+            bus.start_sound();
+        }else{
+            bus.stop_sound();
+            self.ST-=1;
+        }
+    }
 
     
 }

@@ -9,7 +9,12 @@ use cpu::Cpu;
 use chip8_data::{DISPLAY_WITH,DISPLAY_HEIGHT};
 use minifb::{Window,WindowOptions,Scale,ScaleMode};
 use rand;
-
+pub fn start_sound(){
+   println!("START SOUND");
+}
+pub fn stop_sound(){
+   println!("STOP SOUND");
+}
 pub fn rng() -> u8{
    rand::random()
 }
@@ -29,8 +34,8 @@ fn read_file(path : &'static str) -> Vec<u8>{
 }
 fn main() {
    let rom=read_file("roms/game/octojam1title.ch8");
-   let mut cpu= Cpu::new(rng);
-   let mut  bus=match Bus::new(&rom){
+   let mut cpu= Cpu::new();
+   let mut  bus=match Bus::new(&rom,start_sound,stop_sound,rng){
       Err(err) => {
          println!("Rom too large {}",err.len);
          exit(1);
@@ -54,7 +59,7 @@ fn main() {
             exit(1);
          },
       }
-
+      cpu.tick(&mut bus);
       for y in 0..DISPLAY_HEIGHT{
          for x in 0..DISPLAY_WITH{
             let color:u32=if bus.display[y][x]{
