@@ -20,7 +20,12 @@ impl CpuError{
         }
     }
 } 
+pub enum CpuState{
+    Running,
+    WaitKey,
+    SpriteRender,
 
+} 
 struct Instruction{
     current : u16,
     opcode : u16,
@@ -53,10 +58,11 @@ pub struct Cpu{
     stack : [u16;16],
     DT : u8,
     ST : u8,
-    rng : fn() -> u8,
+    wait_key : bool,
+    sound_is_playing:bool,
 }
 impl Cpu{
-    pub fn new(rng : fn() -> u8) -> Self{
+    pub fn new() -> Self{
         Self{
             V : [0;_],
             I : 0,
@@ -65,20 +71,24 @@ impl Cpu{
             stack : [0;_],
             DT : 0,
             ST : 0,
-            rng : rng,
-
+            wait_key : false,
+            sound_is_playing : false,
         }
     }
     pub fn write_to_i(&mut self,bus :&mut Bus,x:usize) -> Result<(),BusError>{
         for i in 0..=x{
-            bus.write(self.I+(i as u16),self.V[i])?;
+            bus.write(self.I,self.V[i])?;
+            self.I+=1;
         }
+       
         Ok(())
     }
     pub fn read_from_i(&mut self,bus :&mut Bus,x:usize) -> Result<(),BusError>{
         for i in 0..=x{
-            self.V[i]=bus.read(self.I+(i as u16))?;
+            self.V[i]=bus.read(self.I)?;
+            self.I+=1;
         }
+       
         Ok(())
     }
 
@@ -93,10 +103,10 @@ impl Cpu{
     }
     pub fn alu(operation_code :u8 ,operand_x : u8,operand_y : u8 )  -> Result<(u8,Option<bool>),()> {
          match operation_code {
-                    0x0000 =>  Ok((operand_y,None)),
-                    0x0001 => Ok((operand_x|operand_y,None)),
-                    0x0002 => Ok((operand_x&operand_y,None)),
-                    0x0003 => Ok((operand_x^operand_y,None)),
+                    0x0000 =>  Ok((operand_y,Some(false))),
+                    0x0001 => Ok((operand_x|operand_y,Some(false))),
+                    0x0002 => Ok((operand_x&operand_y,Some(false))),
+                    0x0003 => Ok((operand_x^operand_y,Some(false))),
                     0x0004 => {
                         let (sum,overflow)=operand_x.overflowing_add(operand_y);
                         Ok((sum,Some(overflow)))
@@ -106,8 +116,8 @@ impl Cpu{
                         Ok((diff,Some(!overflow)))
                     },
                     0x0006 => {
-                        let overflow= (operand_x & 0b0000_0001 ) >0;
-                        Ok((operand_x>>1,Some(overflow)))
+                        let overflow= (operand_y & 0b0000_0001 ) >0;
+                        Ok((operand_y>>1,Some(overflow)))
                         
                     },
                     0x0007 => {
@@ -115,14 +125,15 @@ impl Cpu{
                         Ok((diff,Some(!overflow)))
                     }
                     0x000E => {
-                        let overflow = (operand_x & 0b1000_0000) >0;
-                        Ok((operand_x<<1,Some(overflow)))
+                        let overflow = (operand_y & 0b1000_0000) >0;
+                        Ok((operand_y<<1,Some(overflow)))
                     }
                     _ =>  Err(()),
         }
 
     }
-    pub fn cycle(&mut self,bus :&mut Bus) -> Result<(),CpuError> {
+    pub fn cycle(&mut self,bus :&mut Bus) -> Result<CpuState,CpuError> {
+        
         let high_byte = match bus.read(self.PC){
             Ok(byte) => byte,
             Err(bus_err) => return Err(CpuError::FetchOutOfBounds(bus_err)),
@@ -132,9 +143,19 @@ impl Cpu{
             Ok(byte) => byte,
             Err(bus_err) => return Err(CpuError::FetchOutOfBounds(bus_err)),
         };
+      
         let instruction = Instruction::new(high_byte,low_byte);
         let vx=self.V[instruction.x];
         let vy=self.V[instruction.y];
+        if self.wait_key{
+            match  bus.get_key_released(){
+                None => return Ok(CpuState::WaitKey),
+                Some(key) => { 
+                    self.V[instruction.x]=key;
+                    self.wait_key=false;
+                },
+            };
+        };
         match instruction.opcode{
             0x0000 => match instruction.current {
                     0x00E0 => bus.clear_screen(),
@@ -145,14 +166,14 @@ impl Cpu{
                         }
                         self.SP-=1;
                         self.PC=self.stack[self.SP as usize];
-                        return Ok(());
+                        return Ok(CpuState::Running);
                     },
                     _ => return  Err(CpuError::InvalidOpcode(self.PC,instruction.current)),
             },
             0x1000 => {
                 // JP
                 self.PC=instruction.addr;
-                return Ok(());
+                return Ok(CpuState::Running);
             }
             0x2000 => {
                 // CALL
@@ -163,7 +184,7 @@ impl Cpu{
                 self.PC=instruction.addr;
                 self.SP+=1;
 
-                return Ok(());
+                return Ok(CpuState::Running);
             }
             0x3000 => if  vx==instruction.value{ self.PC+=2; },
             
@@ -201,11 +222,34 @@ impl Cpu{
                 }
             }
             0xA000 => self.I=instruction.addr,
-            0xB000 => self.PC=instruction.addr+(vx as u16),
-            0xC000 => self.V[instruction.x]=(self.rng)() & instruction.value,
+            0xB000 => {
+                self.PC=instruction.addr+(self.V[0] as u16);
+                return Ok(CpuState::Running);
+            } 
+            0xE000 => {
+                match instruction.value{
+                    0x9E =>{
+                       
+                        if bus.is_down(vx) {
+                            self.PC += 2;
+                        }
+                    },
+                    0xA1 =>{
+                        if !bus.is_down(vx) {
+                            self.PC += 2;
+                        }
+                    },
+                    _ =>return  Err(CpuError::InvalidOpcode(self.PC,instruction.current)) ,
+                }
+            }
+            0xC000 => self.V[instruction.x]= bus.rng() & instruction.value,
             0xD000 =>{
                match bus.place_sprite(self.I,vx,vy,instruction.n){
-                Ok(flag) => self.update_flag(flag),
+                Ok(flag) => {
+                    self.update_flag(flag);
+                    self.PC+=2;
+                    return Ok(CpuState::SpriteRender);
+                },
                 Err(bus_err) =>return Err(CpuError::InvalidAddr(self.PC,bus_err)),
                 }
             },
@@ -213,7 +257,11 @@ impl Cpu{
             0xF000 =>{
                 match instruction.value {
                     0x07 => self.V[instruction.x]=self.DT,
-                    0x0A => { /*Wait key */},
+                    0x0A => {
+                        bus.reset_key_released();
+                        self.wait_key=true;
+                    
+                    },
                     0x15 => self.DT=vx,
                     0x18 => self.ST=vx,
                     0x1E => self.I+=vx as u16,
@@ -241,9 +289,20 @@ impl Cpu{
 
         };
         self.PC+=2;
-        Ok(())
+        Ok(CpuState::Running)
     }
-    
+    pub fn tick(&mut self,bus: &mut Bus) -> bool {
+        if self.DT>0{
+            self.DT-=1;
+        }
+        if self.ST==0  {
+            return false;
+        }else{
+            self.ST-=1;
+            return true;
+        }
+        
+    }
 
     
 }
