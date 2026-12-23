@@ -17,22 +17,16 @@ pub struct Bus{
     pub display : [[bool;DISPLAY_WITH];DISPLAY_HEIGHT],
     keys_down : [bool;16],
     key_realesed : KeyReleasedState,
-    sound_is_playing : bool,
-    start_sound_callback :fn(),
-    stop_sound_callback :fn(),
     rng_callback : fn() -> u8,
 }
 
 impl Bus{
-    pub fn new(rom: &[u8],start_sound :fn(),stop_sound : fn(),rng : fn() -> u8) -> Result<Self,RomTooLarge>{
+    pub fn new(rom: &[u8],rng : fn() -> u8) -> Result<Self,RomTooLarge>{
         let mut bus=Self{
             ram : [0;_],
             display : [[false;_];_],
             keys_down : [false;_],
             key_realesed : KeyReleasedState::NotWait,
-            start_sound_callback :start_sound,
-            stop_sound_callback : stop_sound,
-            sound_is_playing : false,
             rng_callback : rng,
         };
         bus.load_rom(rom)?;
@@ -80,13 +74,13 @@ impl Bus{
         let start_y = (sprite_y as usize)%DISPLAY_HEIGHT;
         let mut collision =false;
         for row_i in 0..(row as usize){
-            let y=(start_y+row_i);
+            let y=start_y+row_i;
             if y >=DISPLAY_HEIGHT {
                 break;
             }
             let row_pixel =self.read(sprite_addr +(row_i as u16))?;
             for column_i in 0..8{
-                let x = (start_x+column_i);
+                let x = start_x+column_i;
                 if x >= DISPLAY_WITH{
                     continue;
                 }
@@ -139,19 +133,6 @@ impl Bus{
     }
     pub fn rng(&mut self) -> u8{
         (self.rng_callback)()
-    }
-
-    pub fn stop_sound(&mut self){
-        if self.sound_is_playing {
-            (self.stop_sound_callback)();
-            self.sound_is_playing=false;
-        }
-    }
-    pub fn start_sound(&mut self){
-        if !self.sound_is_playing {
-            (self.start_sound_callback)();
-            self.sound_is_playing=true;
-        }
     }
     
 }

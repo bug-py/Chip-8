@@ -59,6 +59,7 @@ pub struct Cpu{
     DT : u8,
     ST : u8,
     wait_key : bool,
+    sound_is_playing:bool,
 }
 impl Cpu{
     pub fn new() -> Self{
@@ -71,6 +72,7 @@ impl Cpu{
             DT : 0,
             ST : 0,
             wait_key : false,
+            sound_is_playing : false,
         }
     }
     pub fn write_to_i(&mut self,bus :&mut Bus,x:usize) -> Result<(),BusError>{
@@ -289,16 +291,17 @@ impl Cpu{
         self.PC+=2;
         Ok(CpuState::Running)
     }
-    pub fn tick(&mut self,bus: &mut Bus){
+    pub fn tick(&mut self,bus: &mut Bus) -> bool {
         if self.DT>0{
             self.DT-=1;
         }
-        if self.ST==0 {
-            bus.start_sound();
+        if self.ST==0  {
+            return false;
         }else{
-            bus.stop_sound();
             self.ST-=1;
+            return true;
         }
+        
     }
 
     

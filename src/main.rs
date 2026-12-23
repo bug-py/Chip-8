@@ -8,6 +8,8 @@ use bus::Bus;
 use cpu::{Cpu,CpuState};
 use chip8_data::{DISPLAY_WITH,DISPLAY_HEIGHT};
 use minifb::{Window,WindowOptions,Scale,ScaleMode,Key};
+use rodio::{MixerDeviceSink, Player};
+use rodio::source::{SineWave, Source};
 use rand;
 const KEYS : [Key;16]= [Key::NumPad0,Key::NumPad1,Key::NumPad2,Key::NumPad3,Key::NumPad4,Key::NumPad5,Key::NumPad6,Key::NumPad7,Key::NumPad8,Key::NumPad9,Key::A,Key::B,Key::C,Key::D,Key::E,Key::F];
 pub fn start_sound(){
@@ -34,16 +36,22 @@ fn read_file(path : &'static str) -> Vec<u8>{
    }
 }
 fn main() {
-   let rom=read_file("roms/game/Cave.ch8");
+   let handle = rodio::DeviceSinkBuilder::open_default_sink()
+        .expect("open default audio stream");
+   let player = rodio::Player::connect_new(&handle.mixer());
+   let source = SineWave::new(400.0);
+   player.append(source);
+   player.play();
+   player.set_volume(0.0);
+   let rom=read_file("roms/game/Animal Race [Brian Astle].ch8");
    let mut cpu= Cpu::new();
-   let mut  bus=match Bus::new(&rom,start_sound,stop_sound,rng){
+   let mut  bus=match Bus::new(&rom,rng){
       Err(err) => {
          println!("Rom too large {}",err.len);
          exit(1);
       },
       Ok(bus) => bus,
    };
-  
    let mut option=WindowOptions::default();
    option.scale=Scale::X16;
    option.scale_mode=ScaleMode::Stretch;
@@ -68,9 +76,13 @@ fn main() {
             exit(1);
          },
       }
-   }
+      }
    
-      cpu.tick(&mut bus);
+      if cpu.tick(&mut bus){
+        player.set_volume(0.2);
+      }else{
+         player.set_volume(0.0);
+      }
       for y in 0..DISPLAY_HEIGHT{
          for x in 0..DISPLAY_WITH{
             let color:u32=if bus.display[y][x]{
@@ -85,6 +97,7 @@ fn main() {
       .update_with_buffer(&buffer,DISPLAY_WITH,DISPLAY_HEIGHT)
       .unwrap();
    }
+   player.stop();
    
 
    
