@@ -28,24 +28,26 @@ pub enum CpuState{
 } 
 struct Instruction{
     current : u16,
-    opcode : u16,
+    opcode : u8,
+    x : u8,
+    y : u8,
+    n : u8,
     addr : u16,
     value : u8,
-    x : usize,
-    y : usize,
-    n : u8,
+    
 }
 impl Instruction{
     pub fn new(high_byte :u8,low_byte : u8) -> Self{
         let instruction =u16::from_be_bytes([high_byte,low_byte]);
         Self{
             current : instruction,
-            opcode  : instruction & 0xF000,
+            opcode  : ((instruction & 0xF000) >> 12) as u8,
+            x       : ((instruction & 0x0F00) >> 8 ) as u8,
+            y       : ((instruction & 0x00F0) >> 4 ) as u8,     
+            n       : (instruction & 0x000F) as u8,   
             addr    : instruction & 0x0FFF,
             value   : (instruction & 0x00FF) as u8,
-            x       : ((instruction & 0x0F00) >> 8 ) as usize ,
-            y       : ((instruction & 0x00F0) >> 4 )as usize,     
-            n       : (instruction & 0x000F) as u8,   
+            
         }
     }
 }
@@ -75,16 +77,16 @@ impl Cpu{
             sound_is_playing : false,
         }
     }
-    pub fn write_to_i(&mut self,bus :&mut Bus,x:usize) -> Result<(),BusError>{
-        for i in 0..=x{
+    pub fn write_to_i(&mut self,bus :&mut Bus,x:u8) -> Result<(),BusError>{
+        for i in 0..=(x as usize){
             bus.write(self.I,self.V[i])?;
             self.I+=1;
         }
        
         Ok(())
     }
-    pub fn read_from_i(&mut self,bus :&mut Bus,x:usize) -> Result<(),BusError>{
-        for i in 0..=x{
+    pub fn read_from_i(&mut self,bus :&mut Bus,x:u8) -> Result<(),BusError>{
+        for i in 0..=(x as usize){
             self.V[i]=bus.read(self.I)?;
             self.I+=1;
         }
@@ -103,28 +105,28 @@ impl Cpu{
     }
     pub fn alu(operation_code :u8 ,operand_x : u8,operand_y : u8 )  -> Result<(u8,Option<bool>),()> {
          match operation_code {
-                    0x0000 =>  Ok((operand_y,Some(false))),
-                    0x0001 => Ok((operand_x|operand_y,Some(false))),
-                    0x0002 => Ok((operand_x&operand_y,Some(false))),
-                    0x0003 => Ok((operand_x^operand_y,Some(false))),
-                    0x0004 => {
+                    0x0 =>  Ok((operand_y,Some(false))),
+                    0x1 => Ok((operand_x|operand_y,Some(false))),
+                    0x2 => Ok((operand_x&operand_y,Some(false))),
+                    0x3 => Ok((operand_x^operand_y,Some(false))),
+                    0x4 => {
                         let (sum,overflow)=operand_x.overflowing_add(operand_y);
                         Ok((sum,Some(overflow)))
                     },
-                    0x0005 => {
+                    0x5 => {
                         let (diff,overflow)=operand_x.overflowing_sub(operand_y);
                         Ok((diff,Some(!overflow)))
                     },
-                    0x0006 => {
+                    0x6 => {
                         let overflow= (operand_y & 0b0000_0001 ) >0;
                         Ok((operand_y>>1,Some(overflow)))
                         
                     },
-                    0x0007 => {
+                    0x7 => {
                         let (diff,overflow)=operand_y.overflowing_sub(operand_x);
                         Ok((diff,Some(!overflow)))
                     }
-                    0x000E => {
+                    0xE => {
                         let overflow = (operand_y & 0b1000_0000) >0;
                         Ok((operand_y<<1,Some(overflow)))
                     }
@@ -145,37 +147,34 @@ impl Cpu{
         };
       
         let instruction = Instruction::new(high_byte,low_byte);
-        let vx=self.V[instruction.x];
-        let vy=self.V[instruction.y];
+        let vx=self.V[instruction.x as usize];
+        let vy=self.V[instruction.y as usize];
         if self.wait_key{
             match  bus.get_key_released(){
                 None => return Ok(CpuState::WaitKey),
                 Some(key) => { 
-                    self.V[instruction.x]=key;
+                    self.V[instruction.x as usize]=key;
                     self.wait_key=false;
                 },
             };
         };
-        match instruction.opcode{
-            0x0000 => match instruction.current {
-                    0x00E0 => bus.clear_screen(),
-                    0x00EE => { 
-                        // RET
-                        if self.SP==0 {
-                            return Err(CpuError::StackEmpty(self.PC));
-                        }
-                        self.SP-=1;
-                        self.PC=self.stack[self.SP as usize];
-                        return Ok(CpuState::Running);
-                    },
-                    _ => return  Err(CpuError::InvalidOpcode(self.PC,instruction.current)),
-            },
-            0x1000 => {
+        match (instruction.opcode,instruction.x,instruction.y,instruction.n) {
+            (0x0,0x0,0xE,0x0) => bus.clear_screen(),
+            (0x0,0x0,0xE,0xE) => {
+                // RET
+                if self.SP==0 {
+                    return Err(CpuError::StackEmpty(self.PC));
+                }
+                self.SP-=1;
+                self.PC=self.stack[self.SP as usize];
+                return Ok(CpuState::Running);
+            }
+            (0x1,_,_,_) => {
                 // JP
                 self.PC=instruction.addr;
                 return Ok(CpuState::Running);
             }
-            0x2000 => {
+            (0x2,_,_,_) => {
                 // CALL
                 if self.SP>=16{
                     return Err(CpuError::StackFull(self.PC));
@@ -186,26 +185,18 @@ impl Cpu{
 
                 return Ok(CpuState::Running);
             }
-            0x3000 => if  vx==instruction.value{ self.PC+=2; },
-            
-            0x4000 => if  vx!=instruction.value{ self.PC+=2; },
-            
-            0x5000 =>{
-                // SE
-                if instruction.n!=0{
-                    return  Err(CpuError::InvalidOpcode(self.PC,instruction.current));
-                }
-                if vx==vy{
-                    self.PC+=2
-                }
-            }
-            0x6000 => self.V[instruction.x]=instruction.value, // LD
-            0x7000 => self.V[instruction.x]= vx.wrapping_add(instruction.value), // ADD
-            0x8000 => {
+            (0x3,_,_,_) => if  vx==instruction.value{ self.PC+=2; },
+            (0x4,_,_,_) => if  vx!=instruction.value{ self.PC+=2; },
+            (0x5,_,_,0x0) =>if vx==vy   {  self.PC+=2 }
+
+            (0x6,_,_,_)=> self.V[instruction.x  as usize]=instruction.value, // LD
+            (0x7,_,_,_) => self.V[instruction.x as usize]= vx.wrapping_add(instruction.value), // ADD
+
+            (0x8,_,_,_) => {
                 match Self::alu(instruction.n,vx,vy) {
                     Err(_) =>  return  Err(CpuError::InvalidOpcode(self.PC,instruction.current)),
                     Ok((result,flag)) => {
-                        self.V[instruction.x]=result;
+                        self.V[instruction.x as usize]=result;
                         if let Some(f) =  flag {
                             self.update_flag(f);
                         }
@@ -213,37 +204,18 @@ impl Cpu{
                 }
             
             },
-            0x9000 => {
-                if instruction.n!=0{
-                    return  Err(CpuError::InvalidOpcode(self.PC,instruction.current));
-                }
-                if vx!=vy{
-                    self.PC+=2
-                }
-            }
-            0xA000 => self.I=instruction.addr,
-            0xB000 => {
+            (0x9,_,_,0x0) => if vx!=vy{ self.PC+=2 }
+        
+            (0xA,_,_,_) => self.I=instruction.addr,
+
+            (0xB,_,_,_) => {
                 self.PC=instruction.addr+(self.V[0] as u16);
                 return Ok(CpuState::Running);
             } 
-            0xE000 => {
-                match instruction.value{
-                    0x9E =>{
-                       
-                        if bus.is_down(vx) {
-                            self.PC += 2;
-                        }
-                    },
-                    0xA1 =>{
-                        if !bus.is_down(vx) {
-                            self.PC += 2;
-                        }
-                    },
-                    _ =>return  Err(CpuError::InvalidOpcode(self.PC,instruction.current)) ,
-                }
-            }
-            0xC000 => self.V[instruction.x]= bus.rng() & instruction.value,
-            0xD000 =>{
+
+            (0xC,_,_,_) => self.V[instruction.x as usize]= bus.rng() & instruction.value,
+
+            (0xD,_,_,_)=>{
                match bus.place_sprite(self.I,vx,vy,instruction.n){
                 Ok(flag) => {
                     self.update_flag(flag);
@@ -253,38 +225,38 @@ impl Cpu{
                 Err(bus_err) =>return Err(CpuError::InvalidAddr(self.PC,bus_err)),
                 }
             },
-            
-            0xF000 =>{
-                match instruction.value {
-                    0x07 => self.V[instruction.x]=self.DT,
-                    0x0A => {
-                        bus.reset_key_released();
-                        self.wait_key=true;
-                    
-                    },
-                    0x15 => self.DT=vx,
-                    0x18 => self.ST=vx,
-                    0x1E => self.I+=vx as u16,
-                    0x29 => self.I = (5*vx) as u16,
-                    0x33 => {
-                    if let  Err(bus_err) = self.binary_coded_decimal(bus,vx){
-                        return Err(CpuError::InvalidAddr(self.PC,bus_err));
-                    }
-                },  
-                    0x55 => {
-                        if let  Err(bus_err) = self.write_to_i(bus,instruction.x){
-                            return Err(CpuError::InvalidAddr(self.PC,bus_err));
-                        }
-                    },
-                    0x65 => {
-                        if let  Err(bus_err) = self.read_from_i(bus,instruction.x){
-                        return Err(CpuError::InvalidAddr(self.PC,bus_err));
-                        }
-                    },
-                    _ => return Err(CpuError::InvalidOpcode(self.PC,instruction.current)),
-                } 
 
+
+            (0xE,_,0x9,0xE) => if bus.is_down(vx) { self.PC += 2; }
+            (0xE,_,0xA,0x1) => if !bus.is_down(vx) { self.PC += 2;}
+           
+          
+
+            (0xF,_,0x0,0x7) => self.V[instruction.x as usize]=self.DT,
+            (0xF,_,0x0,0xA) => {
+                        bus.reset_key_released();
+                        self.wait_key=true;    
+            },
+            (0xF,_,0x1,0x5) => self.DT=vx,
+            (0xF,_,0x1,0x8) => self.ST=vx,
+            (0xF,_,0x1,0xE) => self.I+=vx as u16,
+            (0xF,_,0x2,0x9) =>  self.I = (5*vx) as u16,
+            (0xF,_,0x3,0x3) => {
+                if let Err(bus_err) = self.binary_coded_decimal(bus,vx){
+                        return Err(CpuError::InvalidAddr(self.PC,bus_err));
+                }
             }
+            (0xF,_,0x5,0x5) => {
+                  if let  Err(bus_err) = self.write_to_i(bus,instruction.x){
+                            return Err(CpuError::InvalidAddr(self.PC,bus_err));
+                    }
+            },
+            (0xF,_,0x6,0x5) => {
+                 if let  Err(bus_err) = self.read_from_i(bus,instruction.x){
+                        return Err(CpuError::InvalidAddr(self.PC,bus_err));
+                }
+            }
+
             _ => return Err(CpuError::InvalidOpcode(self.PC,instruction.current)),
 
         };

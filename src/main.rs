@@ -12,12 +12,7 @@ use rodio::{MixerDeviceSink, Player};
 use rodio::source::{SineWave, Source};
 use rand;
 const KEYS : [Key;16]= [Key::NumPad0,Key::NumPad1,Key::NumPad2,Key::NumPad3,Key::NumPad4,Key::NumPad5,Key::NumPad6,Key::NumPad7,Key::NumPad8,Key::NumPad9,Key::A,Key::B,Key::C,Key::D,Key::E,Key::F];
-pub fn start_sound(){
-   println!("START SOUND");
-}
-pub fn stop_sound(){
-   println!("STOP SOUND");
-}
+
 pub fn rng() -> u8{
    rand::random()
 }
