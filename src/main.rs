@@ -5,10 +5,11 @@ use std::io;
 use std::fs;
 use std::process::exit;
 use bus::Bus;
-use cpu::Cpu;
+use cpu::{Cpu,CpuState};
 use chip8_data::{DISPLAY_WITH,DISPLAY_HEIGHT};
-use minifb::{Window,WindowOptions,Scale,ScaleMode};
+use minifb::{Window,WindowOptions,Scale,ScaleMode,Key};
 use rand;
+const KEYS : [Key;16]= [Key::NumPad0,Key::NumPad1,Key::NumPad2,Key::NumPad3,Key::NumPad4,Key::NumPad5,Key::NumPad6,Key::NumPad7,Key::NumPad8,Key::NumPad9,Key::A,Key::B,Key::C,Key::D,Key::E,Key::F];
 pub fn start_sound(){
    println!("START SOUND");
 }
@@ -33,7 +34,7 @@ fn read_file(path : &'static str) -> Vec<u8>{
    }
 }
 fn main() {
-   let rom=read_file("roms/game/octojam1title.ch8");
+   let rom=read_file("roms/game/Animal Race [Brian Astle].ch8");
    let mut cpu= Cpu::new();
    let mut  bus=match Bus::new(&rom,start_sound,stop_sound,rng){
       Err(err) => {
@@ -51,14 +52,24 @@ fn main() {
 
    let mut buffer :[u32;DISPLAY_WITH*DISPLAY_HEIGHT]= [0;_];
    while window.is_open() {
-
+      for key in 0..16{
+         bus.update_key(key,window.is_key_down(KEYS[key]));
+      }
+      for i in 0..11{
       match cpu.cycle(&mut bus){
-         Ok(_) => {},
+         Ok(state) => {
+            match state  {
+               CpuState::WaitKey | CpuState::SpriteRender => break,
+               _ => {},
+            }
+         },
          Err(err) => {
             println!("{}",err.get_str());
             exit(1);
          },
       }
+   }
+   
       cpu.tick(&mut bus);
       for y in 0..DISPLAY_HEIGHT{
          for x in 0..DISPLAY_WITH{

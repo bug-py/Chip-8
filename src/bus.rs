@@ -6,11 +6,17 @@ pub struct RomTooLarge{
     pub len : usize,
 }
 
+pub enum KeyReleasedState{
+    NotWait,
+    WaitKeyDown,
+    WaitKeyRealeased(usize),
+    KeyReleased(usize),
+}
 pub struct Bus{
     ram : [u8;RAM_LENGTH as usize],
     pub display : [[bool;DISPLAY_WITH];DISPLAY_HEIGHT],
-    keys_pressed : [bool;16],
-    pub last_key_pressed : Option<usize>,
+    keys_down : [bool;16],
+    key_realesed : KeyReleasedState,
     sound_is_playing : bool,
     start_sound_callback :fn(),
     stop_sound_callback :fn(),
@@ -22,8 +28,8 @@ impl Bus{
         let mut bus=Self{
             ram : [0;_],
             display : [[false;_];_],
-            keys_pressed : [false;_],
-            last_key_pressed : None,
+            keys_down : [false;_],
+            key_realesed : KeyReleasedState::NotWait,
             start_sound_callback :start_sound,
             stop_sound_callback : stop_sound,
             sound_is_playing : false,
@@ -70,15 +76,20 @@ impl Bus{
        
     }
     pub fn place_sprite(&mut self,sprite_addr : u16,sprite_x : u8,sprite_y : u8,row : u8) -> Result<bool,BusError>{
-        let start_x = (sprite_x as usize);
-        let start_y = (sprite_y as usize);
+        let start_x = (sprite_x as usize)%DISPLAY_WITH;
+        let start_y = (sprite_y as usize)%DISPLAY_HEIGHT;
         let mut collision =false;
         for row_i in 0..(row as usize){
-            let y=(start_y+row_i)% DISPLAY_HEIGHT;
+            let y=(start_y+row_i);
+            if y >=DISPLAY_HEIGHT {
+                break;
+            }
             let row_pixel =self.read(sprite_addr +(row_i as u16))?;
             for column_i in 0..8{
-                let x = (start_x+column_i) % DISPLAY_WITH;
-                
+                let x = (start_x+column_i);
+                if x >= DISPLAY_WITH{
+                    continue;
+                }
                 let pixel : bool = (row_pixel &  1 << (7-column_i)) > 0;
                 if pixel {
                     if self.display[y][x] {
@@ -98,16 +109,33 @@ impl Bus{
             }
         }
     }
-    
+    pub fn reset_key_released(&mut self){
+        self.key_realesed=KeyReleasedState::WaitKeyDown;
+    }
+    pub fn get_key_released(&self) -> Option<u8>{
+        if let KeyReleasedState::KeyReleased(key) = self.key_realesed{
+            return Some(key as u8);
+        }
+        None
+    }
     pub fn update_key(&mut self,key :usize,state : bool){
         let key=key.clamp(0,15);
-        if !self.keys_pressed[key] && state{
-            self.last_key_pressed=Some(key);
+        if !self.keys_down[key] && state {
+            if let KeyReleasedState::WaitKeyDown = self.key_realesed{
+                self.key_realesed=KeyReleasedState::WaitKeyRealeased(key);
+            }
         }
-        self.keys_pressed[key]=state;
+        if self.keys_down[key] && !state{
+           if let KeyReleasedState::WaitKeyRealeased(wait_key) = self.key_realesed{
+                if key==wait_key {
+                    self.key_realesed=KeyReleasedState::KeyReleased(wait_key);
+            }
+           }
+        }
+        self.keys_down[key]=state;
     }
-    pub fn is_pressed(&self,key:usize) -> bool{
-        self.keys_pressed[key.clamp(0,15)]
+    pub fn is_down(&self,key:u8) -> bool{
+        self.keys_down[key.clamp(0,15) as usize]
     }
     pub fn rng(&mut self) -> u8{
         (self.rng_callback)()
