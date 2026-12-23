@@ -75,14 +75,18 @@ impl Cpu{
     }
     pub fn write_to_i(&mut self,bus :&mut Bus,x:usize) -> Result<(),BusError>{
         for i in 0..=x{
-            bus.write(self.I+(i as u16),self.V[i])?;
+            bus.write(self.I,self.V[i])?;
+            self.I+=1;
         }
+       
         Ok(())
     }
     pub fn read_from_i(&mut self,bus :&mut Bus,x:usize) -> Result<(),BusError>{
         for i in 0..=x{
-            self.V[i]=bus.read(self.I+(i as u16))?;
+            self.V[i]=bus.read(self.I)?;
+            self.I+=1;
         }
+       
         Ok(())
     }
 
@@ -110,8 +114,8 @@ impl Cpu{
                         Ok((diff,Some(!overflow)))
                     },
                     0x0006 => {
-                        let overflow= (operand_x & 0b0000_0001 ) >0;
-                        Ok((operand_x>>1,Some(overflow)))
+                        let overflow= (operand_y & 0b0000_0001 ) >0;
+                        Ok((operand_y>>1,Some(overflow)))
                         
                     },
                     0x0007 => {
@@ -119,8 +123,8 @@ impl Cpu{
                         Ok((diff,Some(!overflow)))
                     }
                     0x000E => {
-                        let overflow = (operand_x & 0b1000_0000) >0;
-                        Ok((operand_x<<1,Some(overflow)))
+                        let overflow = (operand_y & 0b1000_0000) >0;
+                        Ok((operand_y<<1,Some(overflow)))
                     }
                     _ =>  Err(()),
         }
@@ -216,7 +220,10 @@ impl Cpu{
                 }
             }
             0xA000 => self.I=instruction.addr,
-            0xB000 => self.PC=instruction.addr+(vx as u16),
+            0xB000 => {
+                self.PC=instruction.addr+(self.V[0] as u16);
+                return Ok(CpuState::Running);
+            } 
             0xE000 => {
                 match instruction.value{
                     0x9E =>{

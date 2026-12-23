@@ -34,7 +34,7 @@ fn read_file(path : &'static str) -> Vec<u8>{
    }
 }
 fn main() {
-   let rom=read_file("roms/game/Animal Race [Brian Astle].ch8");
+   let rom=read_file("roms/game/Cave.ch8");
    let mut cpu= Cpu::new();
    let mut  bus=match Bus::new(&rom,start_sound,stop_sound,rng){
       Err(err) => {
