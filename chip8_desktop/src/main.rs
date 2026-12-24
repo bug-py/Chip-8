@@ -1,12 +1,10 @@
-mod bus;
-mod cpu;
-mod chip8_data;
 use std::io;
 use std::fs;
 use std::process::exit;
-use bus::Bus;
-use cpu::{Cpu,CpuState};
-use chip8_data::{DISPLAY_WITH,DISPLAY_HEIGHT};
+use std::env;
+use chip8_core::bus::Bus;
+use chip8_core::cpu::{Cpu,CpuState};
+use chip8_core::chip8_data::{DISPLAY_WITH,DISPLAY_HEIGHT};
 use minifb::{Window,WindowOptions,Scale,ScaleMode,Key};
 use rodio::{MixerDeviceSink, Player};
 use rodio::source::{SineWave, Source};
@@ -16,7 +14,7 @@ const KEYS : [Key;16]= [Key::NumPad0,Key::NumPad1,Key::NumPad2,Key::NumPad3,Key:
 pub fn rng() -> u8{
    rand::random()
 }
-fn read_file(path : &'static str) -> Vec<u8>{
+fn read_file(path : &str) -> Vec<u8>{
    match fs::read(path){
       Ok(rom) => rom,
       Err(io_err) => {
@@ -38,7 +36,8 @@ fn main() {
    player.append(source);
    player.play();
    player.set_volume(0.0);
-   let rom=read_file("roms/game/Animal Race [Brian Astle].ch8");
+   let args: Vec<String> = env::args().collect();
+   let rom=read_file(&args[1]);
    let mut cpu= Cpu::new();
    let mut  bus=match Bus::new(&rom,rng){
       Err(err) => {
