@@ -23,40 +23,30 @@ fn create_window(title : &str) -> Result<Window,()>{
     
 }
 fn main() {
-   let beep = match  Beep::new(440.0,0.2){
-      Ok(beep) => beep,
-      Err(_) =>{
+   let beep = Beep::new(440.0,0.2).unwrap_or_else(|_|{
          eprintln!("Error open default audio stream"); 
-         return;
-      },
-   };
+         exit(1);
+   });
    let args: Vec<String> = env::args().collect();
-   let rom =match fs::read(&args[1]) {
-      Ok(rom) => rom,
-      Err(io_err) => {
+   let rom =fs::read(&args[1]).unwrap_or_else(|io_err| {
          let str_err=match io_err.kind() {
             io::ErrorKind::NotFound => "File not Found",
             io::ErrorKind::PermissionDenied => "Permission denied",
             _ => "I/O error",
          };
          eprintln!("{}",str_err);
-         return;
-      }
-   };
-   let mut  emulator=match Chip8::new(&rom,rng) {
-      Ok(emu) => emu,
-      Err(err) => {
-         eprintln!("Rom too large {}",err.len);
-         return;
-      },
-   };
-   let mut window= match create_window(&args[1]){
-      Ok(win) => win,
-      Err(_) => {
-         eprintln!("Failed create window");
-         return;
-      }
-   };
+         exit(1);
+   });
+  
+
+   let mut  emulator=Chip8::new(&rom,rng).unwrap_or_else(|err|{
+      eprintln!("Rom too large {}",err.len);
+      exit(1);
+   });
+   let mut window= create_window(&args[1]).unwrap_or_else(|_| {
+      eprintln!("Failed create window");
+      exit(1);
+   });
    window.set_target_fps(60);
 
    let mut buffer :[u32;DISPLAY_WITH*DISPLAY_HEIGHT]= [0;_];

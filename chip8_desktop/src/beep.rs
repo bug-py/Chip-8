@@ -8,10 +8,7 @@ pub struct Beep{
 
 impl Beep{
     pub fn new(hertz : f32,volume : f32) -> Result<Self,()>{
-        let mut handle= match DeviceSinkBuilder::open_default_sink(){
-            Ok(handle) => handle,
-            Err(_) => return Err(()),
-        };
+        let mut handle= DeviceSinkBuilder::open_default_sink().map_err(|_| ())?;
         handle.log_on_drop(false);
         let source =SineWave::new(hertz);
         let player=rodio::Player::connect_new(&handle.mixer());

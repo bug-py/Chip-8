@@ -100,7 +100,7 @@ impl Cpu{
         bus.write(self.I+2,number%10)?;
         Ok(())
     }
-    fn place_sprite(&mut self,bus : &mut Bus,display:&mut Display,sprite_x : u8,sprite_y : u8,row : u8) -> Result<bool,BusError>{
+    fn place_sprite(&mut self,bus : &mut Bus,display:&mut Display,sprite_x : u8,sprite_y : u8,row : u8) -> Result<(),BusError>{
         let start_x = (sprite_x as usize)%DISPLAY_WITH;
         let start_y = (sprite_y as usize)%DISPLAY_HEIGHT;
         let mut collision = false;
@@ -120,7 +120,8 @@ impl Cpu{
                 
             }
         }
-        Ok(collision)
+        self.update_flag(collision);
+        Ok(())
     }
     pub fn update_flag(&mut self,state:bool){
         self.V[15]= if state { 1 } else { 0 };
@@ -158,9 +159,8 @@ impl Cpu{
     }
     pub fn cycle(&mut self,bus :&mut Bus,display : &mut Display,keypad : &mut Keypad) -> Result<CpuState,CpuError> {
         
-        let high_byte =bus.read(self.PC).map_err(|bus_err| CpuError::FetchOutOfBounds(bus_err))?;
-    
-        let low_byte =bus.read(self.PC+1).map_err(|bus_err| CpuError::FetchOutOfBounds(bus_err))?;
+        let high_byte = bus.read(self.PC).map_err(|bus_err| CpuError::FetchOutOfBounds(bus_err))?;
+        let low_byte =  bus.read(self.PC+1).map_err(|bus_err| CpuError::FetchOutOfBounds(bus_err))?;
       
         let instruction = Instruction::new(high_byte,low_byte);
         let vx=self.V[instruction.x as usize];
@@ -198,7 +198,6 @@ impl Cpu{
                 self.stack[self.SP as usize]=self.PC+2;
                 self.PC=instruction.addr;
                 self.SP+=1;
-
                 return Ok(CpuState::Running);
             }
             (0x3,_,_,_) => if  vx==instruction.value{ self.PC+=2; },
@@ -209,16 +208,11 @@ impl Cpu{
             (0x7,_,_,_) => self.V[instruction.x as usize]= vx.wrapping_add(instruction.value), // ADD
 
             (0x8,_,_,_) => {
-                match Self::alu(instruction.n,vx,vy) {
-                    Err(_) =>  return  Err(CpuError::InvalidOpcode(self.PC,instruction.current)),
-                    Ok((result,flag)) => {
-                        self.V[instruction.x as usize]=result;
-                        if let Some(f) =  flag {
-                            self.update_flag(f);
-                        }
-                    }
+                let (result,flag) = Self::alu(instruction.n,vx,vy).map_err(|_| CpuError::InvalidOpcode(self.PC,instruction.current))?;
+                self.V[instruction.x as usize]=result;
+                if let Some(f) =  flag {
+                    self.update_flag(f);
                 }
-            
             },
             (0x9,_,_,0x0) => if vx!=vy{ self.PC+=2 }
         
@@ -231,22 +225,12 @@ impl Cpu{
 
             (0xC,_,_,_) => self.V[instruction.x as usize]= (self.rng)() & instruction.value,
 
-            (0xD,_,_,_)=>{
-               match self.place_sprite(bus,display,vx,vy,instruction.n){
-                Ok(flag) => {
-                    self.update_flag(flag);
-                    self.PC+=2;
-                    return Ok(CpuState::SpriteRender);
-                },
-                Err(bus_err) =>return Err(CpuError::InvalidAddr(self.PC,bus_err)),
-                }
-            },
-
+            (0xD,_,_,_)=>self.place_sprite(bus,display,vx,vy,instruction.n).map_err(|bus_err| CpuError::InvalidAddr(self.PC,bus_err))?,
+               
 
             (0xE,_,0x9,0xE) => if keypad.is_down(vx) { self.PC += 2; }
             (0xE,_,0xA,0x1) => if !keypad.is_down(vx) { self.PC += 2;}
            
-          
 
             (0xF,_,0x0,0x7) => self.V[instruction.x as usize]=self.DT,
             (0xF,_,0x0,0xA) => {
@@ -255,26 +239,15 @@ impl Cpu{
                         self.PC+=2;
                         return Ok(CpuState::WaitKey);
             },
-            (0xF,_,0x1,0x5) => self.DT=vx,
-            (0xF,_,0x1,0x8) => self.ST=vx,
-            (0xF,_,0x1,0xE) => self.I+=vx as u16,
+            (0xF,_,0x1,0x5) =>  self.DT=vx,
+            (0xF,_,0x1,0x8) =>  self.ST=vx,
+            (0xF,_,0x1,0xE) =>  self.I+=vx as u16,
             (0xF,_,0x2,0x9) =>  self.I = (5*vx) as u16,
-            (0xF,_,0x3,0x3) => {
-                if let Err(bus_err) = self.binary_coded_decimal(bus,vx){
-                        return Err(CpuError::InvalidAddr(self.PC,bus_err));
-                }
-            }
-            (0xF,_,0x5,0x5) => {
-                  if let  Err(bus_err) = self.write_to_i(bus,instruction.x){
-                            return Err(CpuError::InvalidAddr(self.PC,bus_err));
-                    }
-            },
-            (0xF,_,0x6,0x5) => {
-                 if let  Err(bus_err) = self.read_from_i(bus,instruction.x){
-                        return Err(CpuError::InvalidAddr(self.PC,bus_err));
-                }
-            }
-
+            (0xF,_,0x3,0x3) =>  self.binary_coded_decimal(bus,vx).map_err(|bus_err| CpuError::InvalidAddr(self.PC,bus_err))?,
+            (0xF,_,0x5,0x5) =>  self.write_to_i(bus,instruction.x).map_err(|bus_err| CpuError::InvalidAddr(self.PC,bus_err))?,
+            (0xF,_,0x6,0x5) =>  self.read_from_i(bus,instruction.x).map_err(|bus_err| CpuError::InvalidAddr(self.PC,bus_err))?,
+                
+        
             _ => return Err(CpuError::InvalidOpcode(self.PC,instruction.current)),
 
         };
