@@ -1,6 +1,7 @@
-use crate::chip8_data::{START_ROM};
 
-use crate::bus::{Bus,BusError};
+use crate::bus::{Bus,START_ROM,BusError};
+use crate::display::{Display,DISPLAY_HEIGHT,DISPLAY_WITH};
+use crate::keypad::Keypad;
 
 pub enum CpuError{
     InvalidOpcode(u16,u16),
@@ -24,7 +25,6 @@ pub enum CpuState{
     Running,
     WaitKey,
     SpriteRender,
-
 } 
 struct Instruction{
     current : u16,
@@ -60,11 +60,11 @@ pub struct Cpu{
     stack : [u16;16],
     DT : u8,
     ST : u8,
+    rng : fn() -> u8,
     wait_key : bool,
-    sound_is_playing:bool,
 }
 impl Cpu{
-    pub fn new() -> Self{
+    pub fn new(rng : fn() -> u8) -> Self{
         Self{
             V : [0;_],
             I : 0,
@@ -73,11 +73,11 @@ impl Cpu{
             stack : [0;_],
             DT : 0,
             ST : 0,
+            rng : rng,
             wait_key : false,
-            sound_is_playing : false,
         }
     }
-    pub fn write_to_i(&mut self,bus :&mut Bus,x:u8) -> Result<(),BusError>{
+    fn write_to_i(&mut self,bus :&mut Bus,x:u8) -> Result<(),BusError>{
         for i in 0..=(x as usize){
             bus.write(self.I,self.V[i])?;
             self.I+=1;
@@ -85,7 +85,7 @@ impl Cpu{
        
         Ok(())
     }
-    pub fn read_from_i(&mut self,bus :&mut Bus,x:u8) -> Result<(),BusError>{
+    fn read_from_i(&mut self,bus :&mut Bus,x:u8) -> Result<(),BusError>{
         for i in 0..=(x as usize){
             self.V[i]=bus.read(self.I)?;
             self.I+=1;
@@ -94,11 +94,33 @@ impl Cpu{
         Ok(())
     }
 
-    pub fn binary_coded_decimal(&mut self,bus :&mut Bus,number:u8) -> Result<(),BusError>{
+    fn binary_coded_decimal(&mut self,bus :&mut Bus,number:u8) -> Result<(),BusError>{
         bus.write(self.I,number/100)?;
         bus.write(self.I+1,(number/10)%10)?;
         bus.write(self.I+2,number%10)?;
         Ok(())
+    }
+    fn place_sprite(&mut self,bus : &mut Bus,display:&mut Display,sprite_x : u8,sprite_y : u8,row : u8) -> Result<bool,BusError>{
+        let start_x = (sprite_x as usize)%DISPLAY_WITH;
+        let start_y = (sprite_y as usize)%DISPLAY_HEIGHT;
+        let mut collision = false;
+        for row_i in 0..(row as usize){
+            let y=start_y+row_i;
+            if y >=DISPLAY_HEIGHT {
+                break;
+            }
+            let row_pixel =bus.read(self.I +(row_i as u16))?;
+            for column_i in 0..8{
+                let x = start_x+column_i;
+                if x >= DISPLAY_WITH{
+                    continue;
+                }
+                let pixel : bool = (row_pixel &  0b10000000 >> column_i) > 0;
+                collision|=display.xor_pixel(x,y,pixel);
+                
+            }
+        }
+        Ok(collision)
     }
     pub fn update_flag(&mut self,state:bool){
         self.V[15]= if state { 1 } else { 0 };
@@ -134,7 +156,7 @@ impl Cpu{
         }
 
     }
-    pub fn cycle(&mut self,bus :&mut Bus) -> Result<CpuState,CpuError> {
+    pub fn cycle(&mut self,bus :&mut Bus,display : &mut Display,keypad : &mut Keypad) -> Result<CpuState,CpuError> {
         
         let high_byte = match bus.read(self.PC){
             Ok(byte) => byte,
@@ -150,7 +172,7 @@ impl Cpu{
         let vx=self.V[instruction.x as usize];
         let vy=self.V[instruction.y as usize];
         if self.wait_key{
-            match  bus.get_key_released(){
+            match  keypad.get_key_released(){
                 None => return Ok(CpuState::WaitKey),
                 Some(key) => { 
                     self.V[instruction.x as usize]=key;
@@ -159,7 +181,7 @@ impl Cpu{
             };
         };
         match (instruction.opcode,instruction.x,instruction.y,instruction.n) {
-            (0x0,0x0,0xE,0x0) => bus.clear_screen(),
+            (0x0,0x0,0xE,0x0) => display.clear_screen(),
             (0x0,0x0,0xE,0xE) => {
                 // RET
                 if self.SP==0 {
@@ -213,10 +235,10 @@ impl Cpu{
                 return Ok(CpuState::Running);
             } 
 
-            (0xC,_,_,_) => self.V[instruction.x as usize]= bus.rng() & instruction.value,
+            (0xC,_,_,_) => self.V[instruction.x as usize]= (self.rng)() & instruction.value,
 
             (0xD,_,_,_)=>{
-               match bus.place_sprite(self.I,vx,vy,instruction.n){
+               match self.place_sprite(bus,display,vx,vy,instruction.n){
                 Ok(flag) => {
                     self.update_flag(flag);
                     self.PC+=2;
@@ -227,14 +249,14 @@ impl Cpu{
             },
 
 
-            (0xE,_,0x9,0xE) => if bus.is_down(vx) { self.PC += 2; }
-            (0xE,_,0xA,0x1) => if !bus.is_down(vx) { self.PC += 2;}
+            (0xE,_,0x9,0xE) => if keypad.is_down(vx) { self.PC += 2; }
+            (0xE,_,0xA,0x1) => if !keypad.is_down(vx) { self.PC += 2;}
            
           
 
             (0xF,_,0x0,0x7) => self.V[instruction.x as usize]=self.DT,
             (0xF,_,0x0,0xA) => {
-                        bus.reset_key_released();
+                        keypad.reset_key_released();
                         self.wait_key=true;    
             },
             (0xF,_,0x1,0x5) => self.DT=vx,
@@ -263,7 +285,7 @@ impl Cpu{
         self.PC+=2;
         Ok(CpuState::Running)
     }
-    pub fn tick(&mut self,bus: &mut Bus) -> bool {
+    pub fn tick(&mut self) -> bool {
         if self.DT>0{
             self.DT-=1;
         }

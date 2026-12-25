@@ -2,9 +2,8 @@ use std::io;
 use std::fs;
 use std::process::exit;
 use std::env;
-use chip8_core::bus::Bus;
-use chip8_core::cpu::{Cpu,CpuState};
-use chip8_core::chip8_data::{DISPLAY_WITH,DISPLAY_HEIGHT};
+use chip8_core::{Chip8};
+use chip8_core::display::{DISPLAY_WITH,DISPLAY_HEIGHT};
 use minifb::{Window,WindowOptions,Scale,ScaleMode,Key};
 use rodio::{MixerDeviceSink, Player};
 use rodio::source::{SineWave, Source};
@@ -38,13 +37,12 @@ fn main() {
    player.set_volume(0.0);
    let args: Vec<String> = env::args().collect();
    let rom=read_file(&args[1]);
-   let mut cpu= Cpu::new();
-   let mut  bus=match Bus::new(&rom,rng){
+   let mut  emulator=match Chip8::new(&rom,rng){
       Err(err) => {
          println!("Rom too large {}",err.len);
          exit(1);
       },
-      Ok(bus) => bus,
+      Ok(emu) => emu,
    };
    let mut option=WindowOptions::default();
    option.scale=Scale::X16;
@@ -55,15 +53,14 @@ fn main() {
    let mut buffer :[u32;DISPLAY_WITH*DISPLAY_HEIGHT]= [0;_];
    while window.is_open() {
       for key in 0..16{
-         bus.update_key(key,window.is_key_down(KEYS[key]));
+         emulator.keypad.update_key(key,window.is_key_down(KEYS[key]));
       }
       for i in 0..11{
-      match cpu.cycle(&mut bus){
-         Ok(state) => {
-            match state  {
-               CpuState::WaitKey | CpuState::SpriteRender => break,
-               _ => {},
-            }
+      match emulator.execute(){
+         Ok(continue_for_frame) => {
+           if !continue_for_frame {
+               break;
+            }  
          },
          Err(err) => {
             println!("{}",err.get_str());
@@ -72,14 +69,14 @@ fn main() {
       }
       }
    
-      if cpu.tick(&mut bus){
+      if emulator.tick_timers(){
         player.set_volume(0.2);
       }else{
          player.set_volume(0.0);
       }
       for y in 0..DISPLAY_HEIGHT{
          for x in 0..DISPLAY_WITH{
-            let color:u32=if bus.display[y][x]{
+            let color:u32=if emulator.display.pixels[y][x]{
                0xFFFFFF
             }else{
                0x0
