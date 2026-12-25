@@ -158,15 +158,9 @@ impl Cpu{
     }
     pub fn cycle(&mut self,bus :&mut Bus,display : &mut Display,keypad : &mut Keypad) -> Result<CpuState,CpuError> {
         
-        let high_byte = match bus.read(self.PC){
-            Ok(byte) => byte,
-            Err(bus_err) => return Err(CpuError::FetchOutOfBounds(bus_err)),
-            
-        };
-        let low_byte = match bus.read(self.PC+1){
-            Ok(byte) => byte,
-            Err(bus_err) => return Err(CpuError::FetchOutOfBounds(bus_err)),
-        };
+        let high_byte =bus.read(self.PC).map_err(|bus_err| CpuError::FetchOutOfBounds(bus_err))?;
+    
+        let low_byte =bus.read(self.PC+1).map_err(|bus_err| CpuError::FetchOutOfBounds(bus_err))?;
       
         let instruction = Instruction::new(high_byte,low_byte);
         let vx=self.V[instruction.x as usize];
@@ -258,6 +252,8 @@ impl Cpu{
             (0xF,_,0x0,0xA) => {
                         keypad.reset_key_released();
                         self.wait_key=true;    
+                        self.PC+=2;
+                        return Ok(CpuState::WaitKey);
             },
             (0xF,_,0x1,0x5) => self.DT=vx,
             (0xF,_,0x1,0x8) => self.ST=vx,
