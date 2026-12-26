@@ -1,18 +1,21 @@
 mod beep;
-use beep::Beep;
-use std::io;
-use std::fs;
-use std::process::exit;
-use std::env;
-use chip8_core::{Chip8};
-use chip8_core::display::{DISPLAY_WITH,DISPLAY_HEIGHT};
+mod cli;
+
+use std::{fs,io,process};
+
+use rand::random;
 use minifb::{Window,WindowOptions,Scale,ScaleMode,Key};
 
-use rand;
+use chip8_core::Chip8;
+use chip8_core::display::{DISPLAY_WITH,DISPLAY_HEIGHT};
+use cli::Chip8Args;
+use beep::Beep;
+
 const KEYS : [Key;16]= [Key::NumPad0,Key::NumPad1,Key::NumPad2,Key::NumPad3,Key::NumPad4,Key::NumPad5,Key::NumPad6,Key::NumPad7,Key::NumPad8,Key::NumPad9,Key::A,Key::B,Key::C,Key::D,Key::E,Key::F];
 
+
 pub fn rng() -> u8{
-   rand::random()
+   random()
 }
 
 fn create_window(title : &str) -> Result<Window,()>{
@@ -23,29 +26,33 @@ fn create_window(title : &str) -> Result<Window,()>{
     
 }
 fn main() {
-   let beep = Beep::new(440.0,0.2).unwrap_or_else(|_|{
-         eprintln!("Error open default audio stream"); 
-         exit(1);
+  
+   let args =Chip8Args::from_env().unwrap_or_else(|args_err|{
+      eprintln!("{}",args_err);
+      process::exit(1);
    });
-   let args: Vec<String> = env::args().collect();
-   let rom =fs::read(&args[1]).unwrap_or_else(|io_err| {
+   let beep = Beep::new(args.freq,(args.volume as f32) / 100.0).unwrap_or_else(|_|{
+         eprintln!("Error open default audio stream"); 
+         process::exit(1);
+   });
+   let rom =fs::read(&args.path).unwrap_or_else(|io_err| {
          let str_err=match io_err.kind() {
             io::ErrorKind::NotFound => "File not Found",
             io::ErrorKind::PermissionDenied => "Permission denied",
             _ => "I/O error",
          };
          eprintln!("{}",str_err);
-         exit(1);
+         process::exit(1);
    });
   
 
    let mut  emulator=Chip8::new(&rom,rng).unwrap_or_else(|err|{
       eprintln!("Rom too large {}",err.len);
-      exit(1);
+      process::exit(1);
    });
-   let mut window= create_window(&args[1]).unwrap_or_else(|_| {
+   let mut window= create_window(&args.path).unwrap_or_else(|_| {
       eprintln!("Failed create window");
-      exit(1);
+      process::exit(1);
    });
    window.set_target_fps(60);
 
@@ -54,32 +61,33 @@ fn main() {
       for key in 0..16{
          emulator.keypad.update_key(key,window.is_key_down(KEYS[key]));
       }
-      for i in 0..11{
-      match emulator.execute(){
-         Ok(continue_for_frame) => {
-           if !continue_for_frame {
+      for _ in 0..args.cycle_per_frame{
+         let continue_for_frame=emulator.execute().unwrap_or_else(|cpu_err|{
+                  eprintln!("{}",cpu_err.get_str());
+                  process::exit(1);
+         });
+         if !continue_for_frame {
                break;
-            }  
-         },
-         Err(err) => {
-            println!("{}",err.get_str());
-            exit(1);
-         },
+         }  
+         
       }
+      let emit_sound=emulator.tick_timers();
+      if !args.mute{
+         if emit_sound {
+            beep.play();
+         }else{
+            beep.stop();
+         }
       }
    
-      if emulator.tick_timers(){
-        beep.play();
-      }else{
-         beep.stop();
-      }
+     
       
       for y in 0..DISPLAY_HEIGHT{
          for x in 0..DISPLAY_WITH{
             let color:u32=if emulator.display.pixels[y][x]{
-               0xFFFFFF
+               args.foreground_color
             }else{
-               0x0
+               args.background_color
             };
             buffer[y*DISPLAY_WITH+x]=color;
          }

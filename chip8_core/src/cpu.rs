@@ -171,6 +171,8 @@ impl Cpu{
                 Some(key) => { 
                     self.V[instruction.x as usize]=key;
                     self.wait_key=false;
+                    self.PC+=2;
+                    return Ok(CpuState::Running);
                 },
             };
         };
@@ -236,7 +238,6 @@ impl Cpu{
             (0xF,_,0x0,0xA) => {
                         keypad.reset_key_released();
                         self.wait_key=true;    
-                        self.PC+=2;
                         return Ok(CpuState::WaitKey);
             },
             (0xF,_,0x1,0x5) =>  self.DT=vx,

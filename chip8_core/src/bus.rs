@@ -29,7 +29,6 @@ pub struct RomTooLarge{
     pub len : usize,
 }
 
-
 pub struct Bus{
     ram : [u8;RAM_LENGTH as usize],
 }
@@ -38,7 +37,6 @@ impl Bus{
     pub fn new(rom: &[u8]) -> Result<Self,RomTooLarge>{
         let mut bus=Self{
             ram : [0;_],
-            
         };
         bus.load_rom(rom)?;
         Ok(bus)
@@ -73,10 +71,7 @@ impl Bus{
     }
 
     pub fn read(&self,addr:u16) -> Result<u8,BusError>{
-        return match Self::check_addr(addr){
-            Err(err) => Err(err),
-            Ok(_)=> Ok(self.ram[addr as usize]),
-        };
-       
+        Self::check_addr(addr)?;
+        Ok(self.ram[addr as usize])
     }
 }

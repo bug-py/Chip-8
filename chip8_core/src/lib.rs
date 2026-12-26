@@ -2,10 +2,12 @@ pub mod display;
 pub mod keypad;
 pub mod bus;
 pub mod cpu;
+
 use cpu::{Cpu,CpuState,CpuError};
 use bus::{Bus,RomTooLarge};
 use display::Display;
 use keypad::Keypad;
+
 pub struct Chip8{
     pub cpu : Cpu,
     pub bus : Bus,
